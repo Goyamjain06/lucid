@@ -10,12 +10,13 @@
     .sub { color: #66746d; margin: 0 0 28px; }
     .card { background: #fff; border: 1px solid #e3e8e4; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
     label { display: block; font-weight: 600; margin-bottom: 6px; }
-    input[type=password] { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border: 1.5px solid #d6ddd8; border-radius: 10px; }
+    input[type=password], input[type=url] { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border: 1.5px solid #d6ddd8; border-radius: 10px; }
     .row { display: flex; gap: 8px; margin-top: 12px; }
     button { font: inherit; border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; background: #4f8a6a; color: #fff; font-weight: 600; }
     button.ghost { background: #fff; color: #1d2b24; border: 1.5px solid #d6ddd8; }
     .hint { font-size: 14px; color: #66746d; }
-    #status { font-size: 14px; margin-top: 10px; min-height: 1.4em; }
+    #status, #cloudStatus { font-size: 14px; margin-top: 10px; min-height: 1.4em; }
+    label + input + label { margin-top: 12px; }
     ul { padding-left: 1.2em; } li { margin: 4px 0; }
   </style>
 </head>
@@ -23,6 +24,20 @@
   <main>
     <h1>Lucid settings</h1>
     <p class="sub">Lucid adapts web pages for ADHD, dyslexic and autistic readers.</p>
+
+    <div class="card">
+      <label for="cloudUrl">Lucid cloud (AWS Lambda)</label>
+      <input id="cloudUrl" type="url" autocomplete="off" placeholder="https://….lambda-url.us-east-1.on.aws/" />
+      <label for="cloudToken">Access token</label>
+      <input id="cloudToken" type="password" autocomplete="off" placeholder="32-character token from aws/deploy.sh" />
+      <div class="row">
+        <button id="cloudSave">Save</button>
+        <button id="cloudTest" class="ghost">Test connection</button>
+        <button id="cloudClear" class="ghost">Remove</button>
+      </div>
+      <div id="cloudStatus" role="status"></div>
+      <p class="hint">When set, the AI agents call your Lucid Lambda instead of using a key in this browser. The model key stays in AWS; this browser only holds the access token. Takes priority over the Anthropic key below.</p>
+    </div>
 
     <div class="card">
       <label for="key">Anthropic API key (optional)</label>
@@ -39,7 +54,8 @@
       <strong>What gets sent when AI is on</strong>
       <ul class="hint">
         <li>The text of up to 30 paragraphs of the article you choose to adapt, and its title.</li>
-        <li>Nothing is sent for pages you don't adapt, and nothing at all without a key.</li>
+        <li>With Lucid cloud, that text goes to your AWS Lambda, which forwards it to the model. No key ever leaves AWS.</li>
+        <li>Nothing is sent for pages you don't adapt, and nothing at all without a key or cloud URL.</li>
       </ul>
     </div>
   </main>

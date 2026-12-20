@@ -11,6 +11,7 @@
   ],
   "host_permissions": [
     "https://api.anthropic.com/*",
+    "https://*.lambda-url.us-east-1.on.aws/*",
     "http://localhost:8770/*"
   ],
   "background": {

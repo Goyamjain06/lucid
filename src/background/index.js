@@ -6,6 +6,49 @@ const MODEL = "claude-opus-5-5";
 
 const getKey = async () => (await chrome.storage.local.get("apiKey")).apiKey || "";
 
+// Lucid cloud: an AWS Lambda Function URL that holds the model key server-side.
+// Set from the options page as cloud: { url, token, model? }.
+const getCloud = async () => {
+  const { cloud } = await chrome.storage.local.get("cloud");
+  return cloud?.url && cloud?.token ? cloud : null;
+};
+const CLOUD_TIMEOUT_MS = 60000;
+
+class CloudError extends Error {}
+
+async function runCloudTask(cloud, task, spec, payload) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), CLOUD_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(cloud.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-lucid-token": cloud.token },
+      body: JSON.stringify({
+        task,
+        system: spec.system(payload),
+        user: spec.user(payload),
+        schema: spec.schema,
+        max_tokens: spec.maxTokens,
+      }),
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    throw new CloudError(e?.name === "AbortError" ? "Lucid cloud timed out." : "Couldn't reach Lucid cloud (offline?).");
+  } finally {
+    clearTimeout(timer);
+  }
+  const body = await res.json().catch(() => null);
+  if (res.status === 401) throw new CloudError("Lucid cloud rejected the token — check it in Lucid settings.");
+  if (res.status === 413) throw new CloudError("Page too long for Lucid cloud.");
+  if (res.status === 429) throw new CloudError("Lucid cloud is rate limited — try again in a moment.");
+  if (!res.ok || !body?.ok) throw new CloudError(`Lucid cloud error ${res.status}: ${body?.error || "unknown"}`);
+  if (body.model && body.model !== cloud.model) {
+    chrome.storage.local.set({ cloud: { ...cloud, model: body.model, provider: body.provider } });
+  }
+  return body.data;
+}
+
 const PROFILE_TEXT = {
   adhd: "ADHD (needs short, direct sentences and the main point first)",
   dyslexia: "dyslexia (needs common, easy-to-decode words and short sentences)",
@@ -90,6 +133,10 @@ Only use information in the article. Write in the article's language. No markdow
 async function runTask(task, payload) {
   const spec = TASKS[task];
   if (!spec) throw new Error(`Unknown AI task: ${task}`);
+
+  const cloud = await getCloud();
+  if (cloud) return runCloudTask(cloud, task, spec, payload);
+
   const apiKey = await getKey();
   if (!apiKey) throw new Error("No API key set (open Lucid settings).");
 
@@ -119,12 +166,19 @@ const describeError = (e) => {
   if (e instanceof Anthropic.RateLimitError) return "Rate limited by the API — try again in a moment.";
   if (e instanceof Anthropic.APIStatusError) return `API error ${e.status}: ${e.message}`;
   if (e instanceof Anthropic.APIConnectionError) return "Couldn't reach the API (offline?).";
+  if (e instanceof CloudError) return e.message;
   return String(e?.message || e);
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "lucid:ai-status") {
-    getKey().then((k) => sendResponse({ ready: !!k, model: MODEL }));
+    Promise.all([getCloud(), getKey()]).then(([cloud, key]) =>
+      sendResponse(
+        cloud
+          ? { ready: true, model: cloud.model || "AWS Lambda", provider: "aws-lambda" }
+          : { ready: !!key, model: MODEL, provider: "anthropic" },
+      ),
+    );
     return true;
   }
   if (msg?.type === "lucid:ai") {

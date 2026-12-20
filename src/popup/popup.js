@@ -103,9 +103,11 @@ async function send(message) {
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
-  const stored = (await chrome.storage.local.get(["settings", "apiKey"]));
+  const stored = (await chrome.storage.local.get(["settings", "apiKey", "cloud"]));
   settings = { ...DEFAULTS, ...(stored.settings || {}), overrides: { ...(stored.settings?.overrides || {}) } };
-  $("aiStatus").textContent = stored.apiKey ? "· Claude ready" : "· add API key in ⚙ (works offline without it)";
+  $("aiStatus").textContent = stored.cloud?.url && stored.cloud?.token
+    ? "· AI via AWS Lambda ready"
+    : stored.apiKey ? "· Claude ready" : "· add API key in ⚙ (works offline without it)";
   render();
 
   if (!tab?.url || !/^https?:/.test(tab.url)) {
