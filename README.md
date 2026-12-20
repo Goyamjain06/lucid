@@ -131,14 +131,54 @@ On the demo page, the score drops from about **0.74 to 0.44** on-device, and to 
 
 ## Privacy
 
-- Nothing leaves the browser unless you add an API key **and** press Adapt.
+- Nothing leaves the browser unless you set up AI (Lucid cloud or an API key) **and** press Adapt. Without either, Lucid works fully on-device and offline.
 - Sign captions send only hand and body points (never video) to the sign server on your own computer (`localhost:8770`).
-- With a key, only the article text (up to 30 paragraphs) and the page title go to `api.anthropic.com`.
-- The key is stored in `chrome.storage.local` and used only by the background service worker, never by the page.
+- In cloud mode, only the article text (up to 30 paragraphs) and the page title go to your Lucid Lambda, which forwards them to the model. The model key lives only in the Lambda's environment; the browser holds just the Lucid access token.
+- In direct mode, the same text goes to `api.anthropic.com`. The key is stored in `chrome.storage.local` and used only by the background service worker, never by the page.
+
+## Where AWS fits
+
+```
+ Chrome extension (background worker)
+   │  POST {task, system, user, schema, max_tokens}
+   │  header x-lucid-token          only article text (≤30 paragraphs) + title
+   ▼
+ AWS Lambda Function URL  ── lucid-ai-proxy (Node 20)
+   │  holds the model key · token check · CORS (chrome-extension:// only)
+   │  200 KB body limit · strips ```json fences · validates JSON
+   ├──────────────► CloudWatch Logs: one JSON line per request
+   │                {task, inputChars, latencyMs, provider, model, status}
+   ▼
+ LLM, chosen by the PROVIDER env var
+   • gemini     Gemini 3.5 Flash-Lite (live now)
+   • bedrock    Claude on Amazon Bedrock (Converse API; model access pending on our account)
+   • anthropic  Claude Haiku 5.5 via api.anthropic.com
+
+ Amazon S3 static website: demo page + downloadable extension zip
+```
+
+- **Live Function URL:** https://t33lpkqaha2q4dkl4mxyxqhesi0dwral.lambda-url.us-east-1.on.aws/ (needs the `x-lucid-token` header)
+- **Demo page:** http://lucid-demo-188785237253.s3-website-us-east-1.amazonaws.com/
+- **Extension download:** http://lucid-demo-188785237253.s3-website-us-east-1.amazonaws.com/lucid-extension.zip
+- **Smoke test (5 runs, one-paragraph summary task):** valid JSON every time. End to end from a client: median **1.7 s** (1.5–3.8 s). Inside the Lambda, per CloudWatch `latencyMs`: median **0.84 s** (0.68–2.3 s).
+- **Model note:** `gemini-2.5-flash` is closed to new API keys (the API returns 404), so the live function uses `gemini-3.5-flash-lite`. Change it with `MODEL_ID=... bash aws/deploy.sh`.
+
+No key is ever shipped in the extension. If the Lambda is down or not configured, Lucid falls back to its on-device agents and still works fully offline.
+
+Deploy it yourself (us-east-1, needs the AWS CLI and Node):
+
+```bash
+bash aws/deploy.sh          # IAM role, Lambda, Function URL; prints the URL and access token
+bash aws/set-gemini-key.sh  # stores the Gemini key on the Lambda only (hidden prompt)
+npm run build && bash aws/deploy-site.sh   # S3 demo page + extension zip
+```
+
+Then open Lucid settings → **Lucid cloud (AWS Lambda)**, paste the URL and token, and press **Test connection**. Details and cleanup: [aws/README.md](aws/README.md).
 
 ## AI details
 
-- Model: `claude-opus-5-5` at `effort: "low"`, which is fast enough for live page rewriting.
+- Cloud mode (preferred): the extension calls the Lucid Lambda, which calls the configured model and returns validated JSON.
+- Direct mode model: `claude-opus-5-5` at `effort: "low"`, which is fast enough for live page rewriting.
 - Structured outputs (JSON schema) guarantee each agent gets valid JSON back.
 - The server-side refusal fallback is on (`fallbacks: "default"`). If the model declines a page, the API retries on a fallback model within the same call.
 - The three AI calls start in parallel as soon as the plan is ready, while the on-device agents keep running.
@@ -148,7 +188,7 @@ On the demo page, the score drops from about **0.74 to 0.44** on-device, and to 
 ```
 src/
   manifest.json
-  background/index.js     Claude calls (bundled with esbuild + @anthropic-ai/sdk)
+  background/index.js     AI calls: Lucid cloud (Lambda) or direct Claude (bundled with esbuild + @anthropic-ai/sdk)
   content/                the 22 agents: core, perceive, assess, transform, support, run
   content/lucid.css       every rule scoped to lucid-* classes
   content/sign-overlay.js sign-caption bar on the call page
@@ -157,6 +197,8 @@ src/
   model/cls_model.json    trained weights
 training/train_cls.py     model training
 demo/article.html         cluttered demo page
+aws/lambda/index.mjs      AI proxy Lambda (Gemini / Bedrock / Anthropic)
+aws/deploy.sh, deploy-site.sh, set-gemini-key.sh   AWS deploy scripts
 test/make-harness.mjs     builds test/harness.html (runs the pipeline in a normal tab, with an AI mock)
 ```
 
@@ -184,3 +226,12 @@ Open `http://localhost:8765/test/harness.html`, then run this in the console:
 await Lucid.run({ profiles: ["adhd", "autism"], intensity: 2, overrides: {} })
 Lucid.restore()
 ```
+
+## Team
+
+Built at IIIT-Delhi by:
+
+- Goyam Jain
+- Madhav Gaur
+- Anjali Chhikara
+- Nikhil Bansiwal
