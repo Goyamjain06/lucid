@@ -8,7 +8,7 @@ import { timingSafeEqual } from "node:crypto";
 
 const PROVIDER = (process.env.PROVIDER || "gemini").toLowerCase();
 const DEFAULT_MODELS = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.5-flash-lite", // gemini-2.5-flash is closed to new API keys
   anthropic: "claude-haiku-5-5",
   bedrock: "us.anthropic.claude-sonnet-5-5",
 };
@@ -91,8 +91,9 @@ async function callGemini({ system, user, schema, maxTokens }) {
       temperature: 0.2,
       responseMimeType: "application/json",
       maxOutputTokens: maxTokens,
-      thinkingConfig: { thinkingBudget: 0 }, // latency matters more than reasoning for rewriting
     };
+    // 2.5 models: turn thinking off for latency. Gemini 3 configures thinking differently, so leave its default.
+    if (MODEL_ID.startsWith("gemini-2.5")) generationConfig.thinkingConfig = { thinkingBudget: 0 };
     if (withSchema && schema) generationConfig.responseSchema = toGeminiSchema(schema);
     const res = await fetch(url, {
       method: "POST",

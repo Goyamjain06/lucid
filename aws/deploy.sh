@@ -9,7 +9,7 @@ source ./lib.sh
 ROLE_NAME=lucid-proxy-role
 PROVIDER="${PROVIDER:-gemini}"
 case "$PROVIDER" in
-  gemini) DEFAULT_MODEL=gemini-2.5-flash ;;
+  gemini) DEFAULT_MODEL=gemini-3.5-flash-lite ;;
   anthropic) DEFAULT_MODEL=claude-haiku-5-5 ;;
   bedrock) DEFAULT_MODEL=us.anthropic.claude-sonnet-5-5 ;;
   *) echo "Unknown PROVIDER $PROVIDER" >&2; exit 1 ;;
